@@ -1,0 +1,54 @@
+# docker-compose.override.yml
+#
+# Local-development overrides for docker-compose.yml.
+# Applied automatically by `docker compose up` – no extra flags needed.
+#
+# What this file adds:
+#   • Backend hot-reload via bind-mount (code changes apply without rebuild)
+#   • Frontend Vite dev-server with HMR instead of the production build
+#   • Infrastructure services (VictoriaMetrics, ChromaDB, Ollama) exposed on
+#     standard localhost ports so you can run the backend/frontend natively
+#     without Docker if you prefer.
+
+version: "3.9"
+
+services:
+  # ── Backend – enable hot-reload ────────────────────────────────────────────
+  backend:
+    # Override the prod CMD to use --reload for live code changes
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8080 --reload
+    environment:
+      - LOG_LEVEL=${LOG_LEVEL:-debug}
+      # When running natively (outside Docker), set these to localhost URLs in .env
+      - VICTORIAMETRICS_URL=${VICTORIAMETRICS_URL:-http://victoriametrics:8428}
+      - OLLAMA_URL=${OLLAMA_URL:-http://ollama:11434}
+      - CHROMADB_HOST=${CHROMADB_HOST:-chromadb}
+      - CHROMADB_PORT=${CHROMADB_PORT:-8000}
+      - CORS_ORIGINS=${CORS_ORIGINS:-http://localhost:3000,http://localhost:5173}
+
+  # ── Frontend – Vite dev-server with HMR ───────────────────────────────────
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.dev
+    command: npm run dev -- --host 0.0.0.0 --port 5173
+    ports:
+      - "5173:5173"
+    environment:
+      - VITE_API_URL=${VITE_API_URL:-http://localhost:8080}
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules   # preserve container node_modules
+
+  # ── Expose infra on localhost so native processes can reach them ───────────
+  victoriametrics:
+    ports:
+      - "8428:8428"   # already in docker-compose.yml – kept for clarity
+
+  chromadb:
+    ports:
+      - "8001:8000"   # host:container – connect via localhost:8001 locally
+
+  ollama:
+    ports:
+      - "11434:11434" # already in docker-compose.yml – kept for clarity

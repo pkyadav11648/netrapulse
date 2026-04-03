@@ -146,40 +146,83 @@ This is the key competitive advantage over cloud-based observability tools.
 Copy the example env file and customise:
 
 ```bash
+# For Docker Compose (repo root)
 cp .env.example .env
+
+# For native local dev (backend reads backend/.env automatically)
+cp .env.example backend/.env
 ```
 
-| Variable | Default | Description |
-|---|---|---|
-| `OLLAMA_MODEL` | `llama3.2` | Any Ollama-compatible model |
-| `LOG_LEVEL` | `info` | Backend log verbosity |
-| `VICTORIAMETRICS_URL` | `http://victoriametrics:8428` | Metrics store URL |
+| Variable | Docker default | Local default | Description |
+|---|---|---|---|
+| `OLLAMA_MODEL` | `llama3.2` | `llama3.2` | Any model available in your Ollama installation |
+| `OLLAMA_URL` | `http://ollama:11434` | `http://localhost:11434` | Ollama server URL |
+| `VICTORIAMETRICS_URL` | `http://victoriametrics:8428` | `http://localhost:8428` | VictoriaMetrics base URL |
+| `CHROMADB_HOST` | `chromadb` | `localhost` | ChromaDB hostname |
+| `CHROMADB_PORT` | `8000` | `8001` | ChromaDB port (host-mapped to 8001 in Docker) |
+| `LOG_LEVEL` | `info` | `debug` | Backend log verbosity (`debug`/`info`/`warning`/`error`) |
+| `CORS_ORIGINS` | `http://localhost:3000,...` | `http://localhost:3000,http://localhost:5173` | Comma-separated allowed CORS origins |
+| `VITE_API_URL` | `http://localhost:8080` | `http://localhost:8080` | Backend URL used by the React dashboard |
 
 ---
 
-## 🛠️ Development
+## 🖥️ Running Locally (without Docker)
 
-### Backend (Python FastAPI)
+You can run every component natively — useful for rapid iteration or when Docker is unavailable.
+
+### 1. Start infrastructure with Docker Compose (infra only)
+
+The override file exposes all ports on localhost, so the native processes can reach them:
+
+```bash
+docker compose up -d victoriametrics chromadb ollama
+```
+
+Then pull the LLM model once:
+
+```bash
+docker exec -it aegis-ollama ollama pull llama3.2
+```
+
+### 2. Backend
 
 ```bash
 cd backend
+
+# Create a local .env pointing at localhost services
+cp ../.env.example .env
+# (defaults in .env.example already use localhost URLs)
+
 pip install -r requirements.txt
 uvicorn app.main:app --reload --port 8080
 ```
 
-Run tests:
-
-```bash
-pytest tests/ -v
-```
-
-### Frontend (React/Vite)
+### 3. Frontend
 
 ```bash
 cd frontend
+
+# Optional: create a local .env.local to override the API URL
+echo "VITE_API_URL=http://localhost:8080" > .env.local
+
 npm install
-npm run dev          # Dev server on :5173 with proxy to backend
-npm run build        # Production build
+npm run dev        # Vite dev-server on http://localhost:5173 with HMR
+```
+
+### 4. Run tests
+
+```bash
+cd backend
+pytest tests/ -v
+```
+
+### Local dev with Docker Compose hot-reload
+
+If you prefer everything in Docker but with live-reloading, the supplied
+`docker-compose.override.yml` is picked up automatically:
+
+```bash
+docker compose up   # backend uses --reload; frontend uses Vite HMR on :5173
 ```
 
 ---
