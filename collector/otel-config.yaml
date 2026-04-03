@@ -1,0 +1,108 @@
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+  # Scrape Prometheus metrics from instrumented services
+  prometheus:
+    config:
+      scrape_configs:
+        - job_name: "otel-collector"
+          scrape_interval: 10s
+          static_configs:
+            - targets: ["localhost:8888"]
+
+  # Host metrics (CPU, RAM, Disk I/O)
+  hostmetrics:
+    collection_interval: 10s
+    scrapers:
+      cpu:
+        metrics:
+          system.cpu.utilization:
+            enabled: true
+      memory:
+        metrics:
+          system.memory.utilization:
+            enabled: true
+      disk:
+      network:
+      load:
+      filesystem:
+      processes:
+
+processors:
+  batch:
+    timeout: 5s
+    send_batch_size: 1000
+
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 512
+    spike_limit_mib: 128
+
+  # Enrich spans with resource attributes
+  resource:
+    attributes:
+      - action: insert
+        key: environment
+        value: production
+
+  # Filter noisy low-value spans
+  filter/drop_health:
+    traces:
+      span:
+        - 'attributes["http.route"] == "/healthz"'
+        - 'attributes["http.route"] == "/readyz"'
+
+  # Add metadata for AI context injection
+  attributes/metadata:
+    actions:
+      - action: insert
+        key: collector.version
+        value: "1.0"
+
+exporters:
+  # Primary metrics store
+  prometheusremotewrite:
+    endpoint: "http://victoriametrics:8428/api/v1/write"
+    tls:
+      insecure: true
+
+  # Debug logging (disabled in prod, enable via LOG_LEVEL=debug)
+  logging:
+    verbosity: basic
+
+  # Push traces/logs to backend for AI processing
+  otlphttp:
+    endpoint: "http://backend:8080/otlp"
+    tls:
+      insecure: true
+
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+  pprof:
+    endpoint: 0.0.0.0:1777
+  zpages:
+    endpoint: 0.0.0.0:55679
+
+service:
+  extensions: [health_check, pprof, zpages]
+  pipelines:
+    metrics:
+      receivers: [otlp, prometheus, hostmetrics]
+      processors: [memory_limiter, batch, resource, attributes/metadata]
+      exporters: [prometheusremotewrite, logging]
+
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, batch, resource, filter/drop_health]
+      exporters: [otlphttp, logging]
+
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter, batch, resource]
+      exporters: [otlphttp, logging]
